@@ -1311,7 +1311,8 @@ async def call_tool(name: str, arguments: dict):
             # used_stored_draft는 위에서 이미 계산됐으므로, 여기서 캐시를 비워도
             # 방금 등록 건의 성공 메시지는 정상 출력된다. 다음 submit부터 빈 캐시를 본다.
             draft["date"] = None
-            draft["submission_memo"] = None# [PR #13 이연 항목 처리] 값만 비우면 스코프 항목이 계속 남는다.
+            draft["submission_memo"] = None
+            # [PR #13 이연 항목 처리] 값만 비우면 스코프 항목이 계속 남는다.
             # 등록에 성공한 시점은 이 사용자의 초안이 완전히 소비된 시점이므로
             # 항목 자체를 제거한다. 다음 tasklog 호출 때 새로 만들어지므로
             # 기능에는 영향이 없다.
