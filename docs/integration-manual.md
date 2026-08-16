@@ -1,6 +1,7 @@
 # Waple 업무일지 MCP 연동 매뉴얼
 
-> 최종 수정: 2026-07-21 · 기준 브랜치: `dev/mcp`
+> 최종 수정: 2026-08-16 · 기준 브랜치: `dev/mcp`
+> ⚠️ 배포 서버는 2026년 8월 말 폐기 예정입니다. 이후 URL·서버 절차는 동작하지 않습니다.
 > 대상 독자: 멘토(직접 테스트), 팀원(설치·사용)
 > 배포 URL: `https://[SERVER_URL]/llm/mcp` (2026-07-21 E2E 검증 완료)
 
@@ -254,11 +255,19 @@ FastMCP는 DNS Rebinding 공격 방지를 위해 **허용 Host를 `127.0.0.1`로
 ```nginx
 location /llm/ {
     proxy_pass http://127.0.0.1:8010/;
-    proxy_set_header Host 127.0.0.1:8010;   # ← 이 줄이 없으면 421 발생
     proxy_http_version 1.1;
+    proxy_set_header Connection "";          # keep-alive 유지. 없으면 SSE가 조기 종료될 수 있음
     proxy_buffering off;                     # SSE 스트리밍 대응
+    proxy_read_timeout 300s;                 # 기본 60초. 유휴 세션이 504로 끊기는 것을 방지
+    proxy_set_header Host 127.0.0.1:8010;    # ← 이 줄이 없으면 421 발생
+    proxy_set_header X-Real-IP $remote_addr; # 접속 IP 로깅
 }
 ```
+
+> 위 블록은 2026-08-11에 배포 서버 실물(`/etc/nginx/sites-available/default`)에서 발췌한 순서 그대로입니다.
+> `Connection ""`와 `proxy_read_timeout 300s`는 장식이 아니라 기능입니다. 앞은 HTTP/1.1 keep-alive를
+> 유지해 SSE가 조기 종료되지 않게 하고, 뒤는 기본 60초 타임아웃 때문에 유휴 MCP 세션이 504로
+> 끊기는 것을 막습니다. 두 줄을 빠뜨리면 재현이 안 되거나 간헐적으로 연결이 끊깁니다.
 
 설정 반영:
 
@@ -267,8 +276,48 @@ sudo nginx -t                  # 문법 검사
 sudo systemctl restart nginx
 ```
 
-> **후속 과제:** 정석 해법은 `server.py`에서 `transport_security`로 허용 Host를 명시하는 것입니다.
-> 현재는 nginx 우회로 동작하며, 서버 코드 수정은 배포 PR에 포함 예정입니다.
+> **해결됨 (2026-07-28, 커밋 `f4e22df`):**
+> `server.py`에서 `transport_security`로 허용 Host·Origin을 직접 명시했습니다.
+>
+> 이 방어는 SDK가 자동으로 켜주지만 **조건이 붙습니다.** FastMCP는 생성자의 `host`가
+> `127.0.0.1`/`localhost`/`::1` 일 때만 자동 활성화하므로, `--host 0.0.0.0` 으로
+> 실행하면 경고 없이 전면 비활성화됩니다.
+> (SDK 1.28.1 `mcp/server/fastmcp/server.py` 178행)
+>
+> 코드에 직접 명시하면 실행 옵션·SDK 버전과 무관하게 같은 설정이 적용됩니다.
+> 허용 목록은 SDK 자동 기본값(hosts 3 + origins 3)을 포함한 상위집합이라
+> 기존 경로 회귀가 없습니다.
+>
+> ```python
+> from mcp.server.transport_security import TransportSecuritySettings
+>
+> mcp = FastMCP(
+>     "waple-tasklog",
+>     stateless_http=True,
+>     transport_security=TransportSecuritySettings(
+>         enable_dns_rebinding_protection=True,
+>         allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*", "[SERVER_HOST]"],
+>         allowed_origins=[
+>             "http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*",
+>             "https://[SERVER_HOST]", "https://claude.ai",
+>         ],
+>     ),
+> )
+> ```
+>
+> 배포 서버 적용 전후 실측 (`http://127.0.0.1:8010/mcp` 직접 호출):
+>
+> | 측정 조건 | before | after |
+> |---|---|---|
+> | 정상 요청 | 406 | 406 |
+> | 위조 Host (`evil.example.com`) | 421 | 421 (방어 유지) |
+> | 도메인 Host (`[SERVER_URL]`) | 421 | 406 |
+> | `Origin: https://claude.ai` | 403 | 406 |
+> | 외부 HTTPS 경유 | 406 | 406 |
+>
+> **⚠️ 위 nginx의 `proxy_set_header Host` 줄은 그대로 두십시오.** 도메인을 허용
+> 목록에 넣어 재작성 없이도 동작하도록 대비했지만, 그 경로는 실사용 검증을
+> 거치지 않았습니다. 현재 구성은 이중 안전망입니다.
 
 ### 4-4. 🔴 HTTPS 인증서는 fullchain으로 설치할 것
 
@@ -293,12 +342,12 @@ openssl s_client -connect [SERVER_URL]:443 -servername [SERVER_URL] < /dev/null 
 
 | 항목 | 값 |
 | --- | --- |
-| 접속 | `ssh -p [SSH_PORT] mirae@[SERVER_IP]` |
+| 접속 | `ssh -p [SSH_PORT] [SERVER_USER]@[SERVER_IP]` (접속 정보는 팀 내부 채널로 공유) |
 | 서버 경로 | `~/2026-uxis-mirae/llm팀` (브랜치 `dev/mcp`) |
 | 포트 | 8010 (8000·8081은 타 서비스 사용 중) |
 | 로그 | `~/mcp.log` |
 
-서비스 운영 (systemd 사용자 서비스, 7/27 전환 완료):
+서비스 운영 (systemd 사용자 서비스, 2026-07-26 전환 완료):
 
 ```bash
 systemctl --user status waple-mcp     # 상태 확인
@@ -318,7 +367,15 @@ tail -f ~/mcp.log                     # 로그
 > ```bash
 > curl -s -o /dev/null -w "%{http_code}\n" https://[SERVER_URL]/llm/mcp
 > ```
-> **406**이 정상입니다(MCP는 `Accept: text/event-stream`을 요구). 000·502면 서버가 내려간 상태입니다.
+> 응답 코드 판정
+>
+> | 응답 | 의미 | 조치 |
+> | --- | --- | --- |
+> | **406** | 정상. MCP가 `Accept: text/event-stream`을 요구해 헤더 없는 요청은 406 | 없음 |
+> | **404** | **서버는 정상이나 URL 경로가 틀림**(오타). 없는 경로는 404를 반환 | URL 재확인 |
+> | **000 / 502** | 서버 프로세스가 내려감 | 위 기동 명령으로 재실행 |
+>
+> 406은 엔드포인트가 존재할 때만 반환되므로 변별력이 있습니다(2026-08-11 대조군 실측).
 
 ---
 
