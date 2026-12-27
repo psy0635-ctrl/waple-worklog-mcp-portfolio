@@ -1,10 +1,22 @@
 # Waple 업무일지 MCP 서버
 
 개발자가 하루 동안 수행한 작업을 **Git 기록과 Claude Code 세션 로그에서 자동으로 수집**하여
-업무일지 초안을 만들고, **사용자가 승인한 내용만** HR SaaS 플랫폼(Waple)에 등록하는 MCP 서버입니다.
+업무일지 초안을 만들고, 사용자 확인 후 별도의 등록 도구로 HR SaaS 플랫폼(Waple)에 제출하도록 설계한 MCP 서버입니다.
 
 8주 인턴 팀 프로젝트(4인) 중 **MCP 서버 파트를 담당**하여 개발하였습니다.
 코드 리뷰는 팀원이 수행하였으며, PR #13에서 지적받은 인증 처리 결함을 반영해 구조를 수정하였습니다.
+
+---
+
+## 포트폴리오 열기
+
+**[포트폴리오 ZIP 다운로드](https://github.com/psy0635-ctrl/waple-worklog-mcp-portfolio/archive/refs/heads/main.zip)**
+
+1. ZIP을 내려받아 **모두 압축 풀기**를 선택합니다.
+2. 압축을 푼 폴더에서 `WAPLE_Portfolio/START-HERE.html`을 브라우저로 엽니다.
+3. 학생용 안내서에서 초안 생성부터 제출까지의 흐름과 검증 사례를 읽을 수 있습니다.
+
+안내서를 읽는 데 Python, Claude Code, Waple 계정은 필요 없습니다. ZIP에는 서버 코드도 들어 있습니다. 학생용 안내서의 12월 후속 시험은 별도 격리 후보에 대한 기록입니다. 공개 `main`을 실행하거나 검증할 때는 아래 [빠른 시작](#6-빠른-시작)과 [테스트](#7-테스트)를 참고하세요.
 
 ---
 
@@ -56,7 +68,7 @@ https://github.com/user-attachments/assets/4606369c-0ba7-4db5-b42f-f2e1ab72ff88
     │ 근거 수집          │ ← git log / git diff / 세션 로그(JSONL)
     │ 업무 단위 분류     │
     │ 초안 생성          │
-    │ 승인 확인          │ ← 여기서 멈춤. 승인 전에는 등록하지 않음
+    │ 등록 도구 분리     │ ← 클라이언트가 사용자 승인 후 호출
     │ Waple API 호출     │ ──▶ POST /api/mcp/diary
     └───────────────────┘
 ```
@@ -85,7 +97,7 @@ Git 기록과 세션 로그는 **사용자 PC에 있는** 자료입니다. 원�
 | `waple_login` | API 키 검증 |
 | `tasklog` | Git 기록 기반 초안 생성 (로컬 전용, 원격 호출은 차단) |
 | `chat_tasklog` | 대화 내용 기반 초안 생성 (원격 지원) |
-| `submit_worklog` | **승인된 초안만** Waple에 등록 |
+| `submit_worklog` | 사용자 확인을 거친 본문을 Waple에 등록하는 도구 |
 
 초안 생성과 등록을 **의도적으로 다른 도구로 분리**하였습니다.
 하나로 합치면 "정리해줘"라는 말에도 등록이 실행될 수 있기 때문입니다.
@@ -94,10 +106,11 @@ Git 기록과 세션 로그는 **사용자 PC에 있는** 자료입니다. 원�
 
 ## 5. 설계 시 신경 쓴 부분
 
-### 승인 없이는 등록하지 않는다
+### 초안과 등록을 분리한 승인 흐름
 
-`정리해줘`, `초안 만들어줘`, `검토해줘` 는 승인으로 보지 않습니다.
-`등록해`, `승인`, `이 내용으로 올려` 처럼 명확한 표현이 있을 때만 API를 호출합니다.
+도구 설명은 사용자가 명확히 등록을 승인한 뒤에만 클라이언트가 `submit_worklog`를 호출하도록 안내합니다. `정리해줘`, `초안 만들어줘`, `검토해줘`는 초안 단계의 요청입니다.
+
+서버의 등록 도구는 클라이언트가 전달한 업무일지 본문과 날짜를 받아 처리합니다. 승인 표현 확인은 MCP 클라이언트의 흐름에 의존하며, 서버는 별도의 승인 토큰을 검증하지 않습니다.
 
 ### 요청별 키 격리
 
@@ -114,52 +127,44 @@ Git 기록과 세션 로그는 **사용자 PC에 있는** 자료입니다. 원�
 
 ## 6. 빠른 시작
 
-```bash
-git clone https://github.com/psy0635-ctrl/waple-worklog-mcp-portfolio.git
-cd waple-worklog-mcp-portfolio
+ZIP을 푼 경우 `server.py`와 `requirements.txt`가 보이는 저장소 루트에서 명령을 실행합니다. Git으로 받으려면 `git clone https://github.com/psy0635-ctrl/waple-worklog-mcp-portfolio.git`을 실행한 뒤 생성된 폴더로 이동합니다.
 
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+### Windows PowerShell
 
-cp .env.example .env             # 실제 값을 채워 넣습니다
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -X utf8 -m pip install -r requirements.txt "mcp==1.26.0"
+.\.venv\Scripts\python.exe -X utf8 server.py --help
 ```
 
-**로컬 실행 (Claude Code)**
+### macOS·Linux
 
 ```bash
-cp .mcp.json.example .mcp.json
-claude                           # 실행 후 /mcp 로 연결 확인
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt "mcp==1.26.0"
+.venv/bin/python server.py --help
 ```
 
-**원격 실행 (Streamable HTTP)**
+위 설치 예시는 이번 검증에서 사용한 MCP SDK 버전을 지정합니다. `--help`와 테스트 실행에는 실제 Waple 키나 서비스 주소가 필요 없습니다.
 
-```bash
-python server.py --transport streamable-http --port 8010
-```
+### 실제 Waple 연동
 
-```bash
-claude mcp add --transport http waple-remote \
-  https://[SERVER_URL]/llm/mcp --header "x-api-key: 발급받은키"
-```
-
-자세한 배포·연동 절차는 [docs/integration-manual.md](docs/integration-manual.md) 를 참고하십시오.
+- **로컬 Claude Code(stdio)** · 새 설치라면 `.env.example`을 `.env`로, `.mcp.json.example`을 `.mcp.json`으로 복사합니다. 발급받은 서비스 주소와 API 키는 `.env`에 입력합니다. `.mcp.json.example`의 Python 경로는 Windows용입니다. macOS·Linux에서는 `command`를 `.venv/bin/python`으로 변경합니다. 저장소 루트에서 Claude Code를 연 뒤 `/mcp`로 연결을 확인합니다.
+- **Streamable HTTP** · 가상환경의 Python으로 `server.py --transport streamable-http --port 8010`을 실행하면 기본 바인딩은 로컬 `127.0.0.1`입니다. HTTPS 배포·프록시 경로와 `x-api-key` 설정 예시는 [연동 매뉴얼](docs/integration-manual.md)을 참고하세요.
 
 ---
 
 ## 7. 테스트
 
-```bash
-python -m pytest -q
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q
 ```
 
-```
-70 passed, 1 skipped
-```
+macOS·Linux에서는 `.venv/bin/python -m pytest -q`를 사용합니다.
 
-`skipped` 1건은 로그 폴더 대소문자 혼재 케이스입니다.
-Windows 파일시스템에서는 대소문자만 다른 폴더를 동시에 만들 수 없어 건너뛰고,
-리눅스에서 별도로 실행해 통과를 확인하였습니다.
+Windows·Python 3.11과 MCP SDK 1.26.0에서 외부 API 접속 없이 공개 저장소의 테스트를 실행했습니다. **76개 통과, 1개 건너뜀**을 확인했습니다.
+
+과거 검증 기록의 `70 passed, 1 skipped`는 당시 코드의 결과입니다. 로그 폴더 대소문자 혼재 테스트는 대소문자를 구분하지 않는 파일시스템에서 건너뛸 수 있습니다.
 
 | 파일 | 검증 내용 |
 | --- | --- |
@@ -173,9 +178,9 @@ Windows 파일시스템에서는 대소문자만 다른 폴더를 동시에 만�
 
 ---
 
-## 8. 검증 현황
+## 8. 2026년 7월 연동 검증 기록
 
-사실과 추정을 구분하기 위해 항목마다 검증 수준을 표기하였습니다.
+아래는 당시 로컬·배포 환경의 기록입니다. 이번 공개 저장소 확인에서는 실제 Waple 등록이나 원격 커넥터 재검증을 수행하지 않았습니다.
 
 | 항목 | 결과 | 검증 수준 |
 | --- | --- | --- |
