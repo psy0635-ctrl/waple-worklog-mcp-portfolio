@@ -467,7 +467,7 @@ def _get_claude_projects_log_dirs() -> list[Path]:
 
     Claude Code는 세션 기록을 아래 규칙의 폴더에 jsonl로 남긴다.
       ~/.claude/projects/<작업폴더 경로에서 영숫자 외 문자를 전부 '-'로 치환한 이름>/
-    예: C:\\study\\uxis\\2026-uxis-mirae\\llm팀
+    로컬 로그 경로 예시는 이 검수 사본에서 생략했습니다.
         → C--study-uxis-2026-uxis-mirae-llm-   (':'·'\\'·한글 '팀' 모두 '-'로 치환, 실측 확인 7/10)
 
     [PR #12 리뷰 반영 (7/15)] 드라이브 문자 대소문자 차이로 같은 프로젝트의

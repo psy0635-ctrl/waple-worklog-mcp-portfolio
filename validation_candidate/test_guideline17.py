@@ -8,7 +8,7 @@
 
 실행 위치:
   server.py와 같은 폴더(llm팀/)에서 실행한다.
-      cd C:\\study\\uxis\\2026-uxis-mirae\\llm팀
+      로컬 로그 경로 예시는 이 검수 사본에서 생략했습니다.
       python test_guideline17.py
 
 기대 출력:
@@ -126,7 +126,8 @@ def make_fake_post(status_code, json_data=None, raise_json=False):
                 raise ValueError("not json")
             return json_data
 
-    def fake_post(url, headers=None, json=None, timeout=None):
+    def fake_post(url, headers=None, json=None, timeout=None, *, allow_redirects):
+        assert allow_redirects is False
         return FakeResp()
 
     return fake_post
